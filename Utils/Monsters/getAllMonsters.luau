@@ -38,6 +38,14 @@ local function getAllMonsters(): { Instance }
 		end
 	end
 
+	local nightmareBoss = Workspace:FindFirstChild("NightmareBoss")
+	local nightmareBossTemp = if nightmareBoss then nightmareBoss:FindFirstChild("Temp") else nil
+	if nightmareBossTemp then
+		for _, monster in nightmareBossTemp:GetChildren() do
+			table.insert(monsters, monster)
+		end
+	end
+
 	return monsters
 end
 

@@ -17,6 +17,7 @@ export type Dependencies = {
 	teleportTo: (targetPosition: Vector3, checkForCollisions: boolean?, teleportMethod: string?) -> (),
 	getMinimumHarvestableValueOption: () -> number,
 	getHarvestableInstances: (minimumValue: number) -> { { Instance: PVInstance, Item: Item } },
+	getAllMonsters: () -> { Instance },
 	formatMoney: (amount: number) -> string,
 }
 
@@ -26,10 +27,12 @@ export type Controller = {
 	onKeybindInput: (inputObject: InputObject, gameProcessedEvent: boolean) -> (),
 	updatePlayerIcons: () -> (),
 	updateHarvestableIcons: () -> (),
+	updateMonsterIcons: () -> (),
 	setShowPlayerIcons: (value: boolean) -> (),
 	setCensorOwnName: (value: boolean) -> (),
 	setHideOwnPfp: (value: boolean) -> (),
 	setShowHarvestables: (value: boolean) -> (),
+	setShowMonsters: (value: boolean) -> (),
 	setImageTransparency: (value: number) -> (),
 	teardown: () -> (),
 }
@@ -58,6 +61,8 @@ return function(deps: Dependencies): Controller
 	local mapHideOwnPfp = false
 	local mapHarvestableIcons = {} :: { [Instance]: Frame }
 	local mapShowHarvestables = false
+	local mapMonsterIcons = {} :: { [Instance]: Frame }
+	local mapShowMonsters = false
 	local mapImageTransparency = 0.2
 
 	local function isFrontierTeleportGuiActive(): boolean
@@ -271,8 +276,9 @@ return function(deps: Dependencies): Controller
 
 		for _, otherPlayer in Players:GetPlayers() do
 			local character = otherPlayer.Character
-			local rootPart = if character then character:FindFirstChild("HumanoidRootPart") else nil
-			if not (rootPart and rootPart:IsA("BasePart")) then
+			local humanoid = if character then character:FindFirstChildOfClass("Humanoid") else nil
+			local rootPart = if humanoid then humanoid.RootPart else nil
+			if not rootPart then
 				continue
 			end
 
@@ -396,6 +402,89 @@ return function(deps: Dependencies): Controller
 			if not seenInstances[instance] then
 				icon:Destroy()
 				mapHarvestableIcons[instance] = nil
+			end
+		end
+	end
+
+	local function getMonsterRootPart(monster: Instance): BasePart?
+		if not monster:IsA("Model") then
+			return nil
+		end
+		local monsterHumanoid = monster:FindFirstChildOfClass("Humanoid")
+		if not monsterHumanoid or monsterHumanoid.Health <= 0 then
+			return nil
+		end
+		return monsterHumanoid.RootPart
+	end
+
+	local function createMapMonsterIcon(monster: Instance): Frame
+		local icon = Instance.new("Frame")
+		icon.Name = `Monster_{monster.Name}`
+		icon.AnchorPoint = Vector2.new(0.5, 0.5)
+		icon.Size = UDim2.fromOffset(10, 10)
+		icon.Rotation = 45
+		icon.BackgroundColor3 = Color3.fromRGB(220, 50, 50)
+		icon.BorderSizePixel = 0
+		icon.ZIndex = 9
+
+		local nameLabel = Instance.new("TextLabel")
+		nameLabel.Name = "NameLabel"
+		nameLabel.Rotation = -45
+		nameLabel.AnchorPoint = Vector2.new(0.5, 1)
+		nameLabel.Position = UDim2.new(0.5, 0, 0, -2)
+		nameLabel.Size = UDim2.fromOffset(150, 16)
+		nameLabel.BackgroundTransparency = 1
+		nameLabel.Text = monster.Name
+		nameLabel.TextColor3 = Color3.fromRGB(255, 140, 140)
+		nameLabel.TextStrokeTransparency = 0
+		nameLabel.Font = Enum.Font.GothamBold
+		nameLabel.TextSize = 11
+		nameLabel.ZIndex = 9
+		nameLabel.Parent = icon
+
+		return icon
+	end
+
+	local function setMapShowMonsters(value: boolean)
+		mapShowMonsters = value
+		if not value then
+			for _, icon in mapMonsterIcons do
+				icon:Destroy()
+			end
+			table.clear(mapMonsterIcons)
+		end
+	end
+
+	local function updateMapMonsterIcons()
+		if not (mapImage and mapImage.Parent and mapShowMonsters) then
+			return
+		end
+
+		local seenMonsters = {} :: { [Instance]: boolean }
+
+		for _, monster in deps.getAllMonsters() do
+			local rootPart = getMonsterRootPart(monster)
+			if not rootPart then
+				continue
+			end
+			seenMonsters[monster] = true
+
+			local icon = mapMonsterIcons[monster]
+			if not icon then
+				icon = createMapMonsterIcon(monster)
+				icon.Parent = mapImage
+				mapMonsterIcons[monster] = icon
+			end
+
+			local relativeX, relativeY = worldPositionToMapRelative(rootPart.Position)
+			icon.Position = UDim2.fromScale(math.clamp(relativeX, 0, 1), math.clamp(relativeY, 0, 1))
+			icon.Visible = relativeX >= -0.02 and relativeX <= 1.02 and relativeY >= -0.02 and relativeY <= 1.02
+		end
+
+		for monster, icon in mapMonsterIcons do
+			if not seenMonsters[monster] then
+				icon:Destroy()
+				mapMonsterIcons[monster] = nil
 			end
 		end
 	end
@@ -539,10 +628,12 @@ return function(deps: Dependencies): Controller
 		onKeybindInput = onFrontierTeleportGuiKeybindInput,
 		updatePlayerIcons = updateMapPlayerIcons,
 		updateHarvestableIcons = updateMapHarvestableIcons,
+		updateMonsterIcons = updateMapMonsterIcons,
 		setShowPlayerIcons = setMapShowPlayerIcons,
 		setCensorOwnName = setMapCensorOwnName,
 		setHideOwnPfp = setMapHideOwnPfp,
 		setShowHarvestables = setMapShowHarvestables,
+		setShowMonsters = setMapShowMonsters,
 		setImageTransparency = setMapImageTransparency,
 		teardown = function()
 			for _, connection in moduleConnections do
@@ -558,6 +649,7 @@ return function(deps: Dependencies): Controller
 			mapImage = nil
 			table.clear(mapPlayerIcons)
 			table.clear(mapHarvestableIcons)
+			table.clear(mapMonsterIcons)
 		end,
 	}
 end
