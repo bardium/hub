@@ -275,12 +275,12 @@ return function(deps: Dependencies): Controller
 		end
 
 		for _, otherPlayer in Players:GetPlayers() do
+			-- the character's pivot, not its root part, which streaming can leave out for far-off players
 			local character = otherPlayer.Character
-			local humanoid = if character then character:FindFirstChildOfClass("Humanoid") else nil
-			local rootPart = if humanoid then humanoid.RootPart else nil
-			if not rootPart then
+			if not character then
 				continue
 			end
+			local position = character:GetPivot().Position
 
 			local icon = mapPlayerIcons[otherPlayer]
 			if not icon then
@@ -289,7 +289,7 @@ return function(deps: Dependencies): Controller
 				mapPlayerIcons[otherPlayer] = icon
 			end
 
-			local relativeX, relativeY = worldPositionToMapRelative(rootPart.Position)
+			local relativeX, relativeY = worldPositionToMapRelative(position)
 			icon.Position = UDim2.fromScale(math.clamp(relativeX, 0, 1), math.clamp(relativeY, 0, 1))
 			icon.Visible = relativeX >= -0.02 and relativeX <= 1.02 and relativeY >= -0.02 and relativeY <= 1.02
 			applyPlayerIconState(otherPlayer, icon)
@@ -406,15 +406,17 @@ return function(deps: Dependencies): Controller
 		end
 	end
 
-	local function getMonsterRootPart(monster: Instance): BasePart?
+	-- the pivot rather than a root part, since streaming leaves far-off NPCs without one; only a humanoid that's there
+	-- and dead hides it
+	local function getMonsterPosition(monster: Instance): Vector3?
 		if not monster:IsA("Model") then
 			return nil
 		end
 		local monsterHumanoid = monster:FindFirstChildOfClass("Humanoid")
-		if not monsterHumanoid or monsterHumanoid.Health <= 0 then
+		if monsterHumanoid and monsterHumanoid.Health <= 0 then
 			return nil
 		end
-		return monsterHumanoid.RootPart
+		return monster:GetPivot().Position
 	end
 
 	local function createMapMonsterIcon(monster: Instance): Frame
@@ -463,8 +465,8 @@ return function(deps: Dependencies): Controller
 		local seenMonsters = {} :: { [Instance]: boolean }
 
 		for _, monster in deps.getAllMonsters() do
-			local rootPart = getMonsterRootPart(monster)
-			if not rootPart then
+			local position = getMonsterPosition(monster)
+			if not position then
 				continue
 			end
 			seenMonsters[monster] = true
@@ -476,7 +478,7 @@ return function(deps: Dependencies): Controller
 				mapMonsterIcons[monster] = icon
 			end
 
-			local relativeX, relativeY = worldPositionToMapRelative(rootPart.Position)
+			local relativeX, relativeY = worldPositionToMapRelative(position)
 			icon.Position = UDim2.fromScale(math.clamp(relativeX, 0, 1), math.clamp(relativeY, 0, 1))
 			icon.Visible = relativeX >= -0.02 and relativeX <= 1.02 and relativeY >= -0.02 and relativeY <= 1.02
 		end
